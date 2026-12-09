@@ -1,4 +1,4 @@
-# init_mono 脚手架仓库
+# Mono Workspace 脚手架仓库
 
 新会话先读 [项目认知与维护指南](docs/project-context.md)，再按任务读取对应源码与示例。项目结构、关键机制或维护约定变化时，同步更新该指南。
 

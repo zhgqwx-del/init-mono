@@ -41,4 +41,4 @@ gh release create "$skill_release" init_mono.zip \
   --notes-file /path/to/release-notes.md --latest
 ~~~
 
-发布包见 [Releases](https://github.com/zhgqwx-del/init-mono/releases)。使用方法见 [团队快速上手](../QUICKSTART.md)。
+发布包见 [Releases](https://github.com/zhgqwx-del/mono-workspace/releases)。使用方法见 [团队快速上手](../QUICKSTART.md)。
