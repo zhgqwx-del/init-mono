@@ -179,6 +179,151 @@ class ScaffoldTests(unittest.TestCase):
         (self.root / "CAT-42/work/CAT-42/web/app.txt").write_text("member one edit\n")
         self.assertEqual((self.root / "CAT-43/work/CAT-43/web/app.txt").read_text(), "new main\n")
 
+    def test_consecutive_features_follow_both_merged_targets(self):
+        sources = dict(zip(("web", "api"), self.sources))
+        remotes = {name: self.root / f"{name}.git" for name in sources}
+        tips = {}
+        for project in self.config["projects"]:
+            name = project["name"]
+            source, remote = sources[name], remotes[name]
+            git(source, "branch", "-m", "master")
+            (source / "app.txt").write_text(f"{name} baseline\n")
+            git(source, "add", "app.txt")
+            git(source, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                "commit", "-qm", f"Seed {name} master")
+            git(self.root, "clone", "-q", "--bare", str(source), str(remote))
+            project.update(source=remote.as_uri(), mode="clone", ref="master", target_branch="master")
+            tips[name] = git(source, "rev-parse", "HEAD")
+        initial_tips = tips.copy()
+        self.assertEqual(len(set(initial_tips.values())), len(sources))
+
+        coordination = self.root / "mono-parent.git"
+        git(self.root, "init", "-q", "--bare", "-b", "main", str(coordination))
+        first_member = self.init(self.root / "member-a")
+        git(first_member, "add", ".")
+        git(first_member, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+            "commit", "-qm", "Publish coordination workspace")
+        git(first_member, "push", "-q", str(coordination), "HEAD:main")
+        registration = (first_member / "mono.json").read_bytes()
+        self.assertEqual({p["name"]: p["base_sha"] for p in json.loads(registration)["projects"]},
+                         initial_tips)
+
+        completed_work = {}
+        for number, member_id in enumerate(("a", "b", "c"), 1):
+            with self.subTest(member=member_id):
+                member = self.root / f"member-{member_id}"
+                cli = member / "scripts/mono.py"
+                task_id = f"FEAT-{number}"
+                if member != first_member:
+                    git(self.root, "clone", "-q", str(coordination), str(member))
+                    self.assertFalse((member / "repos").exists())
+                    prior_delivery = (member / "tasks" / f"FEAT-{number - 1}" / "delivery.md").read_text()
+                    for name, tip in tips.items():
+                        self.assertIn(f"| {name} |  | master | 已合入 | {tip} |", prior_delivery)
+                    self.call(cli, "bootstrap", "--latest", *sources)
+                    for name, tip in tips.items():
+                        self.assertEqual(git(member / "repos" / name, "rev-parse", "HEAD"), tip)
+
+                report = json.loads(self.call(cli, "baselines", "--sync", *sources).stdout)
+                base_args = []
+                for name, tip in tips.items():
+                    self.assertEqual(report[name]["base_ref"], "refs/heads/master")
+                    self.assertEqual(report[name]["base_sha"], tip)
+                    self.assertEqual(report[name]["head_sha"], tip)
+                    self.assertEqual(report[name]["checkout_state"], "current")
+                    base_args.extend(("--base", f"{name}={tip}"))
+
+                spec = json.loads(self.task.read_text())
+                spec.update(id=task_id, projects=list(sources))
+                self.task.write_text(json.dumps(spec))
+                self.call(cli, "new", self.task, "--worktrees", *base_args)
+                task_record = member / "tasks" / task_id
+                projects = json.loads((task_record / "projects.json").read_text())
+                self.assertEqual({name: project["base_sha"] for name, project in projects.items()}, tips)
+                delivery = task_record / "delivery.md"
+                delivery_text = delivery.read_text()
+                self.assertIn("| 业务仓 | PR | 目标分支 | 合入状态 | 合入后的提交 SHA |", delivery_text)
+                for name, source in sources.items():
+                    pending = f"| {name} |  |  | 待核实 |  |"
+                    self.assertIn(pending, delivery_text)
+                    checkout = member / "work" / task_id / name
+                    self.assertEqual(git(checkout, "rev-parse", "HEAD"), tips[name])
+                    expected = [f"{name} baseline"] + [f"FEAT-{n}" for n in range(1, number)]
+                    app = checkout / "app.txt"
+                    self.assertEqual(app.read_text().splitlines(), expected)
+                    app.write_text("\n".join([*expected, task_id]) + "\n")
+                    git(checkout, "add", "app.txt")
+                    git(checkout, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                        "commit", "-qm", task_id)
+                    completed_work[checkout] = git(checkout, "rev-parse", "HEAD")
+                    git(checkout, "push", "-q", "origin", f"mono/{task_id}")
+                    git(source, "fetch", "-q", str(remotes[name]), f"refs/heads/mono/{task_id}")
+                    git(source, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                        "merge", "-q", "--no-ff", "-m", f"Merge {task_id}", "FETCH_HEAD")
+                    self.assertEqual(git(source, "rev-parse", "HEAD^1"), tips[name])
+                    self.assertEqual(git(source, "rev-parse", "HEAD^2"), completed_work[checkout])
+                    git(source, "push", "-q", str(remotes[name]), "master")
+                    tips[name] = git(remotes[name], "rev-parse", "refs/heads/master")
+                    self.assertEqual(tips[name], git(source, "rev-parse", "HEAD"))
+                    delivery_text = delivery_text.replace(pending, f"| {name} |  | master | 已合入 | {tips[name]} |")
+
+                delivery.write_text(delivery_text)
+                git(member, "add", str(task_record.relative_to(member)))
+                git(member, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                    "commit", "-qm", f"Record {task_id}")
+                git(member, "push", "-q", str(coordination), "HEAD:main")
+                self.assertEqual((member / "mono.json").read_bytes(), registration)
+
+        cli = first_member / "scripts/mono.py"
+        self.call(cli, "bootstrap", "--latest", *sources)
+        for name, tip in initial_tips.items():
+            self.assertEqual(git(first_member / "repos" / name, "rev-parse", "HEAD"), tip)
+        report = json.loads(self.call(cli, "baselines", "--sync", *sources).stdout)
+        for name, tip in tips.items():
+            self.assertEqual(report[name]["checkout_state"], "updated")
+            self.assertEqual(report[name]["head_sha"], tip)
+            self.assertEqual(git(first_member / "repos" / name, "rev-parse", "HEAD"), tip)
+        for checkout, commit in completed_work.items():
+            self.assertEqual(git(checkout, "rev-parse", "HEAD"), commit)
+        self.assertEqual((first_member / "mono.json").read_bytes(), registration)
+
+    def test_bootstrap_latest_uses_target_when_registered_snapshot_is_unpublished(self):
+        source = self.sources[0]
+        remote = self.root / "web.git"
+        git(self.root, "clone", "-q", "--bare", str(source), str(remote))
+        git(source, "switch", "-qc", "develop")
+        (source / "app.txt").write_text("published develop\n")
+        git(source, "add", "app.txt")
+        git(source, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+            "commit", "-qm", "Published target branch")
+        target = git(source, "rev-parse", "HEAD")
+        git(source, "switch", "-q", "main")
+        (source / "app.txt").write_text("unpublished\n")
+        git(source, "add", "app.txt")
+        git(source, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+            "commit", "-qm", "Unpublished registration snapshot")
+        self.config["projects"][0].update(clone_source=remote.as_uri(), target_branch="develop")
+        space = self.init()
+        git(space, "add", ".")
+        git(space, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+            "commit", "-qm", "Publish coordination workspace")
+        member = self.root / "member"
+        git(self.root, "clone", "-q", str(space), str(member))
+
+        cli = member / "scripts/mono.py"
+        failed = self.call(cli, "bootstrap", "web", ok=False)
+        self.assertIn("web: could not restore", failed.stdout)
+        self.assertFalse((member / "repos/web").exists())
+        missing_target = self.call(cli, "bootstrap", "--latest", "web", ok=False)
+        self.assertIn("web: could not refresh refs/heads/develop", missing_target.stdout)
+        self.assertFalse((member / "repos/web").exists())
+        git(source, "push", "-q", str(remote), "develop")
+        self.call(cli, "bootstrap", "--latest", "web")
+        self.assertEqual(git(member / "repos/web", "rev-parse", "HEAD"), target)
+        self.assertEqual(git(member / "repos/web", "branch", "--show-current"), "")
+        self.assertFalse((member / "repos/api").exists())
+        self.assertEqual(git(member, "status", "--porcelain"), "")
+
     def test_bootstrap_recovers_after_failure_and_preserves_existing_checkouts(self):
         git(self.sources[0], "remote", "add", "origin", self.sources[1].as_uri())
         space = self.init()
@@ -338,12 +483,14 @@ class ScaffoldTests(unittest.TestCase):
         inspected = report["api"]["base_sha"]
         self.assertEqual(inspected, git(api, "rev-parse", "HEAD"))
         self.assertEqual(report["api"]["base_ref"], "refs/heads/main")
+        self.assertEqual(report["api"]["head_sha"], original)
         self.assertEqual(git(checkout, "show", f"{inspected}:new_caller.txt"), "Calls the web repository")
         self.assertEqual(git(checkout, "rev-parse", "HEAD"), original)
         self.assertFalse((checkout / "new_caller.txt").exists())
 
         synced = json.loads(self.call(cli, "baselines", "--sync", "api").stdout)["api"]
         self.assertEqual(synced["checkout_state"], "updated")
+        self.assertEqual(synced["head_sha"], inspected)
         self.assertEqual(git(checkout, "rev-parse", "HEAD"), inspected)
         self.assertTrue((checkout / "new_caller.txt").is_file())
         self.assertFalse((space / "work").exists())
@@ -357,6 +504,7 @@ class ScaffoldTests(unittest.TestCase):
         next_report = json.loads(self.call(cli, "baselines", "api", "--sync").stdout)["api"]
         self.assertEqual(next_report["checkout_state"], "local_changes")
         self.assertEqual(next_report["base_sha"], git(api, "rev-parse", "HEAD"))
+        self.assertEqual(next_report["head_sha"], inspected)
         self.assertEqual(git(checkout, "rev-parse", "HEAD"), inspected)
         self.assertEqual((checkout / "app.txt").read_text(), "local baseline edit\n")
 
@@ -366,6 +514,7 @@ class ScaffoldTests(unittest.TestCase):
         local = git(checkout, "rev-parse", "HEAD")
         diverged = json.loads(self.call(cli, "baselines", "api", "--sync").stdout)["api"]
         self.assertEqual(diverged["checkout_state"], "diverged")
+        self.assertEqual(diverged["head_sha"], local)
         self.assertEqual(git(checkout, "rev-parse", "HEAD"), local)
 
         spec = json.loads(self.task.read_text())

@@ -4,19 +4,21 @@
 
 运行 `python3 -B scripts/mono.py version` 查看协调仓初次初始化和当前使用的脚手架 Release，以及升级历史。记录在根目录的 `mono-version.json`，可随协调仓提交。旧版工作区第一次升级时补记当前 Release，无法追溯的原始版本显示为 `null`。
 
-## 克隆协调仓后恢复项目
+## 克隆协调仓后接入项目
 
-从协调仓根目录运行：
+成员可以直接通过 `mono-start` 开工，Agent 会接入本地缺少的候选仓。也可以在协调仓根目录预先接入项目。
 
-    python3 -B scripts/mono.py bootstrap
+    python3 -B scripts/mono.py bootstrap --latest
 
-默认恢复 mono.json 中所有登记了基线的 Git 业务仓，按各仓的 `base_sha` 检出到 `repos/<项目>`。首次接手可直接拉齐全部业务仓，再按任务选开发范围。指定项目名时只恢复所选项目，例如 `bootstrap frontend auth-api`。重跑会保留已有检出。各成员使用自己的 Git 凭据和业务仓权限。清单的克隆入口来自 `clone_source` 或 Git URL 形式的 `source`。旧清单可用 `--source 项目=Git_URL` 临时指定克隆入口。
+`bootstrap --latest` 将缺少的 Git 业务仓检出到 `repos/<项目>`，使用各仓远端目标分支当前的提交。指定项目名时只处理所选项目，例如 `bootstrap --latest frontend auth-api`。重跑会保留已有检出。各成员使用自己的 Git 凭据和业务仓权限。克隆入口来自清单的 `clone_source` 或 Git URL 形式的 `source`。旧清单可用 `--source 项目=Git_URL` 临时指定入口。
+
+需要恢复初始检出时，使用普通 `bootstrap`，它读取 `mono.json` 中登记的 `base_sha`，对应提交须仍可从克隆源取得。初始化 SHA 是共享历史快照，每项 feature 的实际开工 SHA 记录在 `tasks/<任务号>/projects.json`。
 
 每位成员用自己的任务号创建 feature。协调仓提交和共享 `tasks/<任务号>/` 中的契约与证据，业务改动在各自的任务工作树提交并推送到各业务远端。根目录的 `.gitignore` 已忽略 `repos/` 和 `work/`。
 
 ## 从一项需求开始
 
-在协调仓根目录打开客户端，给 Agent 需求号、目标和验收判据，调用 `mono-start`。Agent 会通过 `python3 -B scripts/mono.py baselines --sync` 获取候选仓的最新目标提交，快进干净的 detached `repos/` 检出，然后根据目标版本的代码确定影响范围。命令可指定候选项目，省略项目名时处理已登记的 Git 业务仓。有本地改动、正在使用本地分支、历史已分叉或 Git 阻止切换时，Agent 会从 Git 读取已获取的目标提交。Agent 为需要任务版本的仓库建工作树并使用分析时的 SHA。
+在协调仓根目录打开客户端，给 Agent 需求号、目标和验收判据，调用 `mono-start`。每项新任务都执行 `python3 -B scripts/mono.py baselines --sync`，获取候选仓的最新目标提交并快进干净的 detached `repos/` 检出。命令输出目标引用 `base_ref`、目标 SHA `base_sha`、同步后本地 HEAD 的 SHA `head_sha` 和 `checkout_state`。可指定候选项目，省略项目名时处理已登记的 Git 业务仓。有本地改动、正在使用本地分支、历史已分叉或 Git 阻止切换时，Agent 会从 Git 读取已获取的目标提交，再用分析时的 SHA 创建任务工作树。
 
 也可以保存任务 JSON 并直接执行以下命令。
 
@@ -44,7 +46,7 @@
 |---|---|---|
 | mono-start | 需求目标或已有任务目录 | 共同规格、影响面、接口决定、实施与测试计划、任务工作树 |
 | mono-verify | 同一规格、各项目当前改动和测试环境 | 实际结果、命令回执、受测版本、复跑结果及待决事项 |
-| mono-wrap | 评审与验收结果、项目发布规则 | 交接或交付记录、发布恢复安排、复盘和知识更新 |
+| mono-wrap | 评审与验收结果、项目发布规则 | 逐仓 PR、目标分支、合入状态及合入 SHA，发布恢复安排和复盘 |
 
 [工作流程](docs/mono/workflow.md) 写明各角色如何参与。只需创建协作流程时，可以先补充这些文档和项目入口。
 
