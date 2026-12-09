@@ -7,9 +7,9 @@ description: 在 Mono 工作区开始或接手一个跨项目需求，核对系�
 
 读根目录 AGENTS.md、mono.json 和系统关系。已有任务先读取 tasks/需求号 下的规格、计划、验证与交付记录，再到对应工作树核对任务版本、项目规则和当前改动。
 
-成员刚克隆协调仓、还不熟悉业务仓时，运行 python3 -B scripts/mono.py bootstrap，将清单内的 Git 业务仓恢复到 repos/。已知只需要哪些项目时，可以在 bootstrap 后指定项目名。具体用法见根 README.md。
+启动新任务时，从 mono.json 和系统关系确定候选 Git 仓，范围不明确时先纳入全部已登记的 Git 仓。如果候选仓在本地缺少检出，直接运行 python3 -B scripts/mono.py bootstrap --latest 项目名 ... 接入缺少的仓库，首次克隆协调仓也是同一流程。检查没有共享克隆地址的项目，见根 README.md。
 
-启动新任务时，从 mono.json 和系统关系找候选仓。范围不明确时，运行 python3 -B scripts/mono.py baselines --sync 获取全部已登记 Git 仓的目标提交并快进干净的 detached 接入检出；范围较明确时可以指定候选项目。它返回 path、base_ref、base_sha 和 checkout_state。跟踪调用链发现新的候选仓时，补查其目标提交。
+每次开新任务都运行 python3 -B scripts/mono.py baselines --sync 项目名 ...，查询候选仓的目标提交并快进干净的 detached 接入检出。省略项目名会处理全部已登记的 Git 仓。开工时逐仓展示目标引用 base_ref、目标 SHA base_sha、同步后本地 HEAD 的 SHA head_sha 和 checkout_state。跟踪调用链发现新的候选仓时，按同样方式接入并刷新。
 
 以目标提交的项目规则、代码入口、接口和测试判断影响范围。checkout_state 为 current 或 updated 时，可从 PATH 阅读并核对 HEAD 等于 base_sha。其余状态表示有本地改动、本地分支、历史分叉或 Git 拒绝切换，保留检出，在 Git 里直接读目标提交。用 git -C PATH ls-tree -r --name-only SHA 定位目录，用 git -C PATH grep -n PATTERN SHA 和 git -C PATH show SHA:文件路径 阅读内容。远端查询失败时，先解决访问或目标分支问题。用户明确复现历史版本或离线开工时，可以用约定的本地提交做同样的分析。
 

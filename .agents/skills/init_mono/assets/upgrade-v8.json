@@ -1,0 +1,7 @@
+{
+  "scripts/mono.py": "27cb2b1576d6da7a7bfaa9005256be611fd3cc29c7608fc34b31091ab615ea80",
+  "scripts/mono_projects.py": "8da1d7ceff85027a973e37e6f711d465936ec157c6c61f48ef24a8c7ae7bf2c2",
+  "README.md": "0d4d895398991788c12a116fa8e3caf0861ef456f3058d23195f37687626c44e",
+  ".agents/skills/mono-start/SKILL.md": "6358c3edc50e658817a4047f35f23ffc8ce373d383d75024431e8de85929c8c6",
+  ".agents/skills/mono-wrap/SKILL.md": "376fbfa61122652ea05ceba48f8a24b00c20db75839ff148238889857f33f394"
+}

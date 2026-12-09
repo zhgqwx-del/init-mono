@@ -37,17 +37,17 @@ kind 选 repository 会初始化 Git 协调仓库，选 directory 生成普通�
 
 ## 二 发布并克隆团队协调仓
 
-初始化团队协调仓时选择 `kind: repository`。每个业务仓的 `source` 可填团队有权限访问的 Git URL，也可填本地仓库路径以使用 worktree。用本地 worktree 时，脚手架会从业务仓已配置的 `origin` 取得远端地址并将其记为 `clone_source`。如果 `origin` 缺失、指向本机，或是队友无法访问的个人 fork，可以显式填写团队的共享地址。各仓登记的基线提交需要能从对应远端克隆得到。
+初始化团队协调仓时选择 `kind: repository`。每个业务仓的 `source` 可填团队有权限访问的 Git URL，也可填本地仓库路径以使用 worktree。用本地 worktree 时，脚手架会从业务仓已配置的 `origin` 取得共享远端地址并将其记为 `clone_source`。如果 `origin` 缺失、指向本机，或是队友无法访问的个人 fork，可以显式填写团队的共享地址。
 
-创建者将协调仓的清单、工具和共享文档提交到 GitHub 或 GitLab。生成的 `.gitignore` 会忽略 `repos/` 和 `work/`。团队成员分别克隆协调仓，使用自己的业务仓权限恢复检出。
+创建者将协调仓的清单、工具和共享文档提交到 GitHub 或 GitLab。生成的 `.gitignore` 会忽略 `repos/` 和 `work/`。成员克隆协调仓后可以直接用 `mono-start` 开工，也可以用自己的业务仓权限预先接入项目。
 
 ~~~sh
 git clone git@gitlab.example.com:team/demo-harness.git
 cd demo-harness
-python3 -B scripts/mono.py bootstrap
+python3 -B scripts/mono.py bootstrap --latest
 ~~~
 
-`bootstrap` 默认在 `repos/<项目>` 恢复清单中所有登记了基线的 Git 业务仓，已有检出会保留。初次接手可以先拉齐全部业务仓。已知范围时，也可以指定项目名，例如 `bootstrap child-repo1 child-repo2`。此前生成的协调仓可按第四节升级。已有清单如果只记录了本地路径，可补填共享的 `clone_source`，或临时传入 `--source 项目=Git_URL`。
+`bootstrap --latest` 把本地缺少的 Git 业务仓检出到 `repos/<项目>`，使用各仓远端目标分支的当前提交。已知范围时，可以指定项目名，例如 `bootstrap --latest child-repo1 child-repo2`。恢复初始快照用普通 `bootstrap`，前提是 `mono.json` 中登记的 `base_sha` 仍可从克隆源取得。两个命令均保留已有检出。旧清单如果只记录了本地路径，可补填共享的 `clone_source`，或临时传入 `--source 项目=Git_URL`。
 
 ## 三 从协作根启动一个需求
 
@@ -91,7 +91,7 @@ flowchart TD
 1. 用 `mono-start` 写共同契约和验收场景，为参与仓建立 `work/需求号` 下的工作树。各业务仓有自己的分支和合入目标。
 2. 用 `python3 -B scripts/mono.py status FEAT-101` 查看 `stdd.skills_by_agent` 中各客户端的仓内技能路径，在对应工作树按本仓流程开发。`scripts/mono.py stdd` 可以调用业务仓模板创建变更，也可关联已有变更。
 3. 用 `mono-verify` 跑仓内检查，再跑真实跨服务测试，记录实际受测版本和结果。
-4. 用 `mono-wrap` 对齐各仓候选提交或 PR、发布顺序和后续接手信息。评审、权限和发布沿用各仓安排。
+4. 用 `mono-wrap` 在 `delivery.md` 记录各仓受测 SHA、PR、目标分支、合入状态和经核实的实际合入 SHA，补充发布顺序和后续接手信息。评审、权限和发布沿用各仓安排。
 
 以 `FEAT-LOGIN` 为例，在协调根运行 `python3 -B scripts/mono.py status FEAT-LOGIN`，找到前端和认证后端的任务工作树。各仓在自己的 `verification.md` 记录仓内结果。浏览器到认证后端的登录联调结果记入协调仓的 `tasks/FEAT-LOGIN/verification.json`。[FEAT-LOGIN 输入与操作示例](examples/stdd-feature/README.md)
 
@@ -103,11 +103,13 @@ flowchart TD
 
 ### 下一项 feature 从最新目标分支开始
 
-`mono-start` 会先用 `baselines --sync` 查询候选仓的远端目标分支并获取提交。命令快进干净的 detached `repos/` 检出。遇到本地改动、正在使用的本地分支、历史分叉或切换受阻时，Agent 会直接读取目标提交。确定范围后，Agent 使用分析过的 SHA 为参与仓创建新工作树。
+`mono-start` 对新成员和老成员使用同一套开工流程。候选仓在本地缺少检出时，Agent 先用 `bootstrap --latest` 接入。每次新开 feature 都用 `baselines --sync` 查询候选仓的远端目标分支并获取提交。命令快进干净的 detached `repos/` 检出，并展示目标 SHA `base_sha` 和同步后的本地 HEAD SHA `head_sha`。遇到本地改动、正在使用的本地分支、历史分叉或切换受阻时，Agent 会直接读取目标提交。确定范围后，Agent 使用分析过的 SHA 为参与仓创建新工作树。
 
 团队可在 `mono.json` 为每个项目设置 `target_branch`，例如 `child-repo1` 用 `main`，`child-repo2` 用 `develop`。省略时沿用接入时登记的 `origin/<分支>`，其余用远端默认分支。范围明确时可以运行 `python3 -B scripts/mono.py baselines --sync child-repo1 child-repo2`；省略仓名时处理全部已登记的 Git 业务仓。
 
 直接运行 `new --worktrees` 时，工具会获取新工作树所需的目标提交。复现或离线时可以传 `--base child-repo1=HEAD` 或指定本地已有的 SHA。已有任务保留各自的工作树，已结束任务可以按协调仓 README 清理。
+
+例如，A 完成 Feature 1 后将两个业务仓的 PR 合入各自的 `master`，B 开 Feature 2 时会以这两个分支当时的远端提交为基线。B 的 PR 合入后，C 开 Feature 3 时会再次查询。每项 feature 把自己的开工 SHA 写入 `tasks/<任务号>/projects.json`。如果下一项依赖上一项在多个仓的改动，等所需 PR 全部合入后再获取开工基线。
 
 ## 四 后续添加仓库或升级工具
 
@@ -139,4 +141,4 @@ git -C "$mono_workspace" diff
 
 升级会保留自定义 README、`CLAUDE.md` 及自定义 Claude Code 和 Qoder 技能。如果团队维护自己的 `CLAUDE.md`，可在其中添加 `@AGENTS.md` 来加载共享规则。受管理的脚本或 Codex 技能正文有冲突时，升级器会在写入前提示待比对的路径。
 
-团队维护者审阅差异后，把升级改动提交并合入协调仓的共享分支。其他成员拉取协调仓更新即可使用新版工具。如果是为旧协调仓首次接入 `bootstrap`，且 `mono.json` 只记录了创建者的本地路径，维护者在共享清单中一次性补齐队友可访问的 `clone_source`，确认已登记的基线提交能从该远端获取，再把清单随升级一起提交。[项目认知与维护指南](docs/project-context.md)
+团队维护者审阅差异后，把升级改动提交并合入协调仓的共享分支。其他成员拉取更新后，下一项 feature 直接用新版 `mono-start` 开工。如果 `mono.json` 只记录了创建者的本地路径，在共享清单中补齐队友可访问的 `clone_source`。日常 `bootstrap --latest` 使用远端目标分支里的当前提交。普通 `bootstrap` 恢复初始快照时才需要登记 SHA 仍可获取。仓库范围明确时，升级后可以用 `python3 -B scripts/mono.py bootstrap --latest child-repo1 child-repo2` 验证缺失仓的接入，再用 `python3 -B scripts/mono.py baselines --sync child-repo1 child-repo2` 查看开工基线。[项目认知与维护指南](docs/project-context.md)

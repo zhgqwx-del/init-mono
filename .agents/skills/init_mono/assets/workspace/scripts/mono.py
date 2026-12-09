@@ -79,7 +79,7 @@ def add_project(args):
         print(json.dumps(project, ensure_ascii=False, indent=2))
 
 
-def bootstrap_projects(names, source_args):
+def bootstrap_projects(names, source_args, latest=False):
     with write_lock(ROOT / ".mono-registry.lock"):
         projects = {project["name"]: project for project in read_registry(ROOT)["projects"]}
         selected = names or list(projects)
@@ -96,9 +96,10 @@ def bootstrap_projects(names, source_args):
                 continue
             relative = Path("repos") / name
             base = project.get("base_sha", "")
-            if (Path(project.get("path", "")) != relative
-                    or not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", base)):
-                raise ValueError(f"{name}: missing checkout path or baseline; review its registration in mono.json")
+            if Path(project.get("path", "")) != relative:
+                raise ValueError(f"{name}: missing or invalid checkout path; review its registration in mono.json")
+            if not latest and not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", base):
+                raise ValueError(f"{name}: missing registration baseline; review mono.json or use bootstrap --latest")
             destination = ROOT / relative
             if destination.exists() or destination.is_symlink():
                 if destination.is_symlink() or git_root(destination) != destination:
@@ -112,13 +113,21 @@ def bootstrap_projects(names, source_args):
                 raise ValueError(f"{name}: set clone_source in mono.json or pass --source {name}=GIT_URL")
             if not remote(source):
                 raise ValueError(f"{name}: bootstrap source must be a Git URL")
+            checkout = dict(project, mode="clone", source=source)
+            if not latest:
+                checkout["ref"] = base
             try:
-                attach(ROOT, dict(project, mode="clone", source=source, ref=base))
+                attach(ROOT, checkout, latest=latest)
             except subprocess.CalledProcessError as error:
+                if latest:
+                    raise ValueError(f"{name}: could not clone or check out its latest target. Verify repository access.") from error
                 raise ValueError(
                     f"{name}: could not restore {base}. Verify repository access and that the commit is published."
                 ) from error
-            print(f"Restored {relative} at {base}")
+            if latest:
+                print(f"Checked out {relative} at latest target {checkout['base_sha']}")
+            else:
+                print(f"Restored {relative} at {base}")
 
 
 def project_checkout(project):
@@ -128,7 +137,7 @@ def project_checkout(project):
     location = ROOT / path
     if git_root(location) != location.resolve():
         name = project["name"]
-        raise ValueError(f"{name}: missing Git checkout at {path}; run mono.py bootstrap {name}")
+        raise ValueError(f"{name}: missing Git checkout at {path}; run mono.py bootstrap --latest {name}")
     return location
 
 
@@ -167,9 +176,11 @@ def project_baselines(names, sync=False):
             raise ValueError(f"{name}: missing Git checkout registration; review mono.json")
         ref, sha = task_base(location, project)
         baselines[name] = {"path": project["path"], "base_ref": ref, "base_sha": sha}
-    if sync:
-        for baseline in baselines.values():
-            baseline["checkout_state"] = sync_baseline(ROOT / baseline["path"], baseline["base_sha"])
+    for baseline in baselines.values():
+        location = ROOT / baseline["path"]
+        if sync:
+            baseline["checkout_state"] = sync_baseline(location, baseline["base_sha"])
+        baseline["head_sha"] = head(location, "HEAD")
     print(json.dumps(baselines, ensure_ascii=False, indent=2))
 
 
@@ -255,8 +266,19 @@ def create_task(input_path, use_worktrees, base_args=(), branch_args=()):
                    for item in acceptance],
         "human_decision": {"status": "pending", "reviewer": "", "note": ""},
     })
+    merge_rows = "".join(f"| {name} |  |  | 待核实 |  |\n" for name, entry in state.items()
+                         if entry["path"] or entry.get("base_path"))
+    merge_section = ""
+    if merge_rows:
+        merge_section = (
+            "## 各仓合入状态\n\n"
+            "| 业务仓 | PR | 目标分支 | 合入状态 | 合入后的提交 SHA |\n"
+            "|---|---|---|---|---|\n"
+            f"{merge_rows}\n"
+        )
     (destination / "delivery.md").write_text(
-        "# 交付与复盘\n\n## 受测版本与评审\n\n填写各仓 SHA、PR 和相关验证记录。\n\n"
+        "# 交付与复盘\n\n## 受测版本与评审\n\n填写各仓受测 SHA 和相关验证记录。\n\n"
+        f"{merge_section}"
         "## 发布与恢复\n\n引用现有发布流程，记录兼容顺序、审批责任、上线冒烟、停止条件和恢复步骤。\n\n"
         "## 复盘\n\n记录需求确认到验收的时间、人工投入、等待、返工、缺陷、模型成本和需更新的共享知识。\n",
         encoding="utf-8",
@@ -444,9 +466,11 @@ def main():
     add.add_argument("source")
     for option in ("role", "ref", "owner", "mode", "clone-source", "target-branch"):
         add.add_argument("--" + option)
-    bootstrap = commands.add_parser("bootstrap", help="restore registered project checkouts after cloning the workspace")
+    bootstrap = commands.add_parser("bootstrap", help="attach missing registered project checkouts")
     bootstrap.add_argument("projects", nargs="*", metavar="PROJECT")
     bootstrap.add_argument("--source", action="append", default=[], metavar="PROJECT=GIT_URL")
+    bootstrap.add_argument("--latest", action="store_true",
+                           help="check out current remote targets instead of registration snapshots")
     commands.add_parser("repos", help="list registered repositories")
     commands.add_parser("version", help="show the scaffold Release versions and upgrade history")
     baselines = commands.add_parser("baselines", help="resolve and fetch target commits for feature planning")
@@ -480,7 +504,7 @@ def main():
             add_project(args)
             return 0
         if args.operation == "bootstrap":
-            bootstrap_projects(args.projects, args.source)
+            bootstrap_projects(args.projects, args.source, args.latest)
             return 0
         if args.operation == "repos":
             print(json.dumps(read_registry(ROOT)["projects"], ensure_ascii=False, indent=2))

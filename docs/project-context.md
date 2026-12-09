@@ -61,17 +61,17 @@ STDD/SDD 是可接入的仓内流程，普通 Git 仓库也能使用 Mono。工�
 
 ### 团队成员克隆协调仓
 
-协调仓提交工具、清单、文档和任务记录。模板忽略 `repos/` 与 `work/`，业务代码分别由各仓管理。成员克隆协调仓后用 `mono.py bootstrap` 恢复登记的 Git 业务仓，也可以指定项目名只恢复所选仓库。开展 feature 时，`mono-start` 用 `baselines --sync` 获取候选仓的目标提交，根据系统关系和目标版本的代码判断范围。
+协调仓提交工具、清单、文档和任务记录。模板忽略 `repos/` 与 `work/`，业务代码分别由各仓管理。成员克隆协调仓后可用 `mono.py bootstrap --latest` 预先接入项目。每次开新 feature，`mono-start` 先按候选范围接入本地缺少的 Git 仓，再用 `baselines --sync` 获取目标提交，根据系统关系和目标版本的代码判断范围。
 
-`bootstrap` 从 `clone_source` 或 Git URL 形式的 `source` 克隆缺失项目，检出清单记录的 `base_sha`。本地 worktree 接入时，优先用显式提供的 `clone_source`，其次从本地业务仓的 `origin` 读取远端地址。读取的是仓库配置中存储的地址，HTTP(S) 用户信息会去掉，本地路径和 file URL 保留为纯本地场景。旧清单支持用 `--source PROJECT=GIT_URL` 临时指定地址。该命令保留已有检出和共享记录，允许失败后重跑。新任务仍可用 `--base` 选择更新的引用。
+`bootstrap` 从 `clone_source` 或 Git URL 形式的 `source` 克隆缺失项目，普通模式按清单中的 `base_sha` 恢复登记快照，`--latest` 按任务规则读取远端目标分支。两个模式均保留已有检出，允许失败后重跑。登记 SHA 保存在共享的 `mono.json` 中，开工基线另存于各任务的 `projects.json`。从本地 worktree 初始化时，优先用显式提供的 `clone_source`，其次从本地业务仓的 `origin` 读取可共享的远端地址，去除 HTTP(S) URL 中的用户信息。旧清单支持用 `--source PROJECT=GIT_URL` 临时指定地址，纯本地演练可显式传入 file URL。
 
 ### 任务与三个日常技能
 
 日常顺序为 `mono-start` → 各仓实现 → `mono-verify` → `mono-wrap`。技能正文统一维护在模板根 `.agents/skills/` 下的同名目录。初始化器默认分发到协调根的 `.agents/skills/`、`.claude/skills/` 和 `.qoder/skills/`，也可用 `--agent` 选择。Codex 布置 `agents/openai.yaml`，Claude Code 布置引用 `AGENTS.md` 的 `CLAUDE.md`。
 
-`mono.py new INPUT --worktrees` 为输入 `projects` 选中的项目创建 `work/任务号/项目`，默认分支为 `mono/任务号`。首先采用显式的 `--base 项目=引用`，否则查询项目的 `target_branch`、登记的 origin 分支或远端默认分支。需要时获取对应提交，将远端分支及确切 SHA 固定到任务记录。当远端刷新失败时停止创建任务，只在没有指定目标且没有远端的本地仓采用接入检出的 HEAD。
+`mono.py new INPUT --worktrees` 为输入 `projects` 选中的项目创建 `work/任务号/项目`，默认分支为 `mono/任务号`。首先采用显式的 `--base 项目=引用`，否则查询项目的 `target_branch`、登记的 origin 分支或远端默认分支。需要时获取对应提交，将使用的引用及确切 SHA 固定到任务记录。通过 `mono-start` 开工时，技能传入分析过的 SHA，并把对应的目标分支记入计划。当远端刷新失败时停止创建任务，只在没有指定目标且没有远端的本地仓采用接入检出的 HEAD。
 
-首次接入的 `repos/项目` 负责长期保存业务检出及创建任务的 Git 入口。由独立克隆创建的任务工作树还依赖该目录下的 Git 数据。`baselines` 返回候选仓的目标分支和 SHA，带 `--sync` 时快进干净的 detached 检出。本地改动、本地分支和已分叉的检出会保留，Agent 可直接从 Git 读取目标提交。新工作树使用分析过的 SHA，已有任务工作树保留各自版本。可以用 `--branch 项目=分支` 为新任务选择分支；省略 `--worktrees` 时复用接入的检出。
+首次接入的 `repos/项目` 负责长期保存业务检出及创建任务的 Git 入口。由独立克隆创建的任务工作树还依赖该目录下的 Git 数据。`baselines` 返回目标引用、目标 SHA 和实际检出的 HEAD SHA，带 `--sync` 时快进干净的 detached 检出并报告同步结果。本地改动、本地分支和已分叉的检出会保留，Agent 可直接从 Git 读取目标提交。新工作树使用分析过的 SHA，已有任务工作树保留各自版本。可以用 `--branch 项目=分支` 为新任务选择分支。省略 `--worktrees` 时复用接入的检出。
 
 | 任务目录中的文件 | 用途 |
 |---|---|
@@ -80,9 +80,11 @@ STDD/SDD 是可接入的仓内流程，普通 Git 仓库也能使用 Mono。工�
 | `plan.md` | 实际入口、影响范围、实施顺序和测试映射 |
 | `stdd.json` | 使用 STDD 关联命令后生成的各仓变更编号映射 |
 | `verification.json`、`evidence/` | 验收状态、实际结果、人工判断和运行回执 |
-| `delivery.md` | 候选提交或 PR、发布恢复安排和复盘 |
+| `delivery.md` | 受测提交、各仓 PR、目标分支、合入状态、合入 SHA、发布恢复安排和复盘 |
 
 `status` 报告实际工作树、分支与 SHA。`stdd.skills_by_agent` 按客户端列出各工作树里的 `stdd-*` 技能，原有 `stdd.skills` 字段保留常用技能的单一路径。`stdd` 只在登记的 feature 工作树及预期分支操作，调用该仓自己的 `scripts/new_change.py` 创建变更，或关联已有变更；归档后仍可定位。具体规则见[生成工作区的 STDD/SDD 对接说明](../.agents/skills/init_mono/assets/workspace/docs/mono/stdd-sdd.md)。
+
+新任务为参与的 Git 仓生成合入状态表。`mono-wrap` 根据可取得的 PR 或远端记录逐仓核实状态和合入提交，并为没有表的旧任务补写。后一项 feature 如依赖前一项在多个仓的改动，以所需 PR 实际合入后的远端提交作为开工基线。
 
 ### 联合验收与证据有效性
 
@@ -102,6 +104,8 @@ STDD/SDD 是可接入的仓内流程，普通 Git 仓库也能使用 Mono。工�
 协调仓的 `mono-version.json` 保存初始化 Release、当前 Release 和按顺序追加的升级记录。`mono.py version` 输出该记录。升级成功后才更新版本，重复升级到同一版本不会追加历史。旧协调仓第一次升级会补记当前版本，未记录过的历史版本保留为未知。
 
 修改模板工具时，需要同时考虑新生成工作区和已有工作区的升级路径。新增可升级版本时记录该版本的旧文件摘要，并保留之前可识别的版本。
+
+升级后的 `mono-start` 在下一项新 feature 中接入本地缺少的仓并刷新目标提交。旧清单只有创建者的本地仓库路径时，可补齐队友可访问的 `clone_source`。恢复登记快照时才需要克隆源仍能提供初始化 SHA。
 
 ## 三仓示例与可重现性
 

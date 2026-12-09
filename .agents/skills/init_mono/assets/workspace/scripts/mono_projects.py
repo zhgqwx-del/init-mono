@@ -160,11 +160,11 @@ def task_base(checkout, project):
                 head(checkout, tip)
             return target, tip
     except subprocess.CalledProcessError as error:
-        raise ValueError(f"{name}: could not refresh {query}; check the remote and branch or pass --base {name}=REF") from error
-    raise ValueError(f"{name}: cannot resolve {query}; set target_branch or pass --base {name}=REF")
+        raise ValueError(f"{name}: could not refresh {query}; check repository access and the target branch") from error
+    raise ValueError(f"{name}: cannot resolve {query}; check target_branch in mono.json and the remote default branch")
 
 
-def attach(root, project):
+def attach(root, project, *, latest=False):
     mode = project["mode"]
     if mode == "reference":
         return
@@ -178,9 +178,13 @@ def attach(root, project):
         # Publish a standalone clone only after checkout of the requested ref succeeds.
         with tempfile.TemporaryDirectory(prefix=".mono-clone-", dir=destination.parent) as tmp:
             clone = Path(tmp) / "repo"
-            git(root, "-c", "protocol.ext.allow=never", "clone", "--no-hardlinks",
+            clone_options = ("--no-checkout",) if latest else ()
+            git(root, "-c", "protocol.ext.allow=never", "clone", "--no-hardlinks", *clone_options,
                 "--", project["source"], str(clone))
-            project["base_sha"] = head(clone, project["ref"])
+            if latest:
+                _, project["base_sha"] = task_base(clone, project)
+            else:
+                project["base_sha"] = head(clone, project["ref"])
             git(clone, "switch", "--detach", project["base_sha"])
             clone.rename(destination)
     project["path"] = str(destination.relative_to(root))
@@ -254,7 +258,7 @@ def write_project_index(root, data):
         lines.extend([
             f"## {project['name']}", "", f"- 职责为 {project['role']}，负责人为 {project['owner']}。",
             f"- 入口为 {project.get('path', project['source'])}，模式为 {project['mode']}。",
-            f"- 接入基线为 {project.get('base_sha', '待核实')}，引用为 {project['ref']}。",
+            f"- 登记时的基线为 {project.get('base_sha', '待核实')}，引用为 {project['ref']}。",
         ])
         if project.get("target_branch"):
             lines.append(f"- 新任务目标分支为 {project['target_branch']}。")
