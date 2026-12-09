@@ -1,14 +1,14 @@
-# init_mono 跨仓协作脚手架
+# Mono Workspace · 跨仓协作脚手架
 
 从一个工作区接手多个业务仓，用同一份契约推进一个 feature，再用各仓的实际受测版本做联合验收。每个业务仓保留自己的 Git 历史、分支、评审和发布流程。
 
 如果团队用 [STDD/SDD](https://github.com/zhgqwx-del/stdd-sdd) 管理单仓开发，推荐先在业务仓使用 STDD，再用 Mono 把前端、后端等仓组织起来。Mono 也能接入普通 Git 仓库。仓内具备 STDD 模板和技能时，可以直接调用原生模板、关联变更并沿用仓内流程。
 
-- [下载最新版 init_mono.zip](https://github.com/zhgqwx-del/init-mono/releases/latest/download/init_mono.zip)
+- [下载最新版 init_mono.zip](https://github.com/zhgqwx-del/mono-workspace/releases/latest/download/init_mono.zip)
 - [团队快速上手](QUICKSTART.md)
 - [实践手册](docs/practice.md)
 - [示例说明](examples/README.md)
-- [版本记录](https://github.com/zhgqwx-del/init-mono/releases)
+- [版本记录](https://github.com/zhgqwx-del/mono-workspace/releases)
 
 ## 两层怎么分工
 
@@ -38,4 +38,4 @@ python3 -B -m unittest discover -s tests -v
 python3 -B scripts/package_skill.py --check
 ~~~
 
-三仓演练的 HTTP 测试使用 Python 实际启动服务。浏览器验收还需要 Node、Playwright 和 Chromium。GitHub Actions 复跑单元测试、打包校验和三仓演练。[GitHub Actions](https://github.com/zhgqwx-del/init-mono/actions) · [发布步骤](docs/github.md) · [方法来源与覆盖范围](.agents/skills/init_mono/references/method.md)
+三仓演练的 HTTP 测试使用 Python 实际启动服务。浏览器验收还需要 Node、Playwright 和 Chromium。GitHub Actions 复跑单元测试、打包校验和三仓演练。[GitHub Actions](https://github.com/zhgqwx-del/mono-workspace/actions) · [发布步骤](docs/github.md) · [方法来源与覆盖范围](.agents/skills/init_mono/references/method.md)

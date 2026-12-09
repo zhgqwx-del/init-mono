@@ -1,10 +1,10 @@
-# 团队快速上手 init_mono
+# Mono Workspace 团队快速上手
 
 一个协作工作区接入一组长期配合的仓库。平时每项 feature 只为实际受影响的仓库建任务工作树。以你们的 STDD/SDD 团队为例，先确认前端与后端已有 Git 仓库，各有 AGENTS.md、开发规范和可运行的测试入口。需要补齐单仓规范时，用 [init-stdd](https://github.com/zhgqwx-del/stdd-sdd) 初始化。Mono 的 Git 接入也支持已有普通仓库。
 
 ## 一 下载与初始化
 
-需要 Python 3.9+、Git 和 macOS/Linux 的 unzip。下载 [init_mono.zip](https://github.com/zhgqwx-del/init-mono/releases/latest/download/init_mono.zip)。仓库权限沿用本机的 Git SSH 或 HTTPS 凭据。
+需要 Python 3.9+、Git 和 macOS/Linux 的 unzip。下载 [init_mono.zip](https://github.com/zhgqwx-del/mono-workspace/releases/latest/download/init_mono.zip)。仓库权限沿用本机的 Git SSH 或 HTTPS 凭据。
 
 ### 用 Coding Agent 初始化
 
@@ -124,7 +124,7 @@ python3 -B scripts/mono.py repos
 
 ### 升级已有协调仓
 
-用新版脚手架的初始化器，将已有协调仓根目录传给 `--upgrade`。如果在新版 init-mono 源码仓根目录操作，可以运行下面的命令。
+用新版脚手架的初始化器，将已有协调仓根目录传给 `--upgrade`。如果在新版 Mono Workspace 源码仓根目录操作，可以运行下面的命令。
 
 ~~~sh
 mono_workspace="/path/to/demo-harness"
